@@ -1,0 +1,24 @@
+{
+  "name": "shopee-affiliate-autopost",
+  "version": "1.0.0",
+  "description": "Automated Shopee affiliate content distributor for Facebook Page and Threads using Google Sheets and Gemini AI",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dry-run": "tsx src/index.ts --dry-run",
+    "dry-run:sample": "tsx src/index.ts --dry-run --sample",
+    "pack-extension": "powershell -NoProfile -Command \"Add-Type -AssemblyName System.IO.Compression.FileSystem; New-Item -ItemType Directory -Force -Path dist | Out-Null; $v=(Get-Content extension/manifest.json | ConvertFrom-Json).version; $dest=(Join-Path (Resolve-Path dist) ('shopee-clipper-v' + $v + '.zip')); if(Test-Path $dest){Remove-Item $dest -Force}; [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path extension), $dest); Write-Host ('Packed ' + $dest)\"",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@googleapis/sheets": "^9.0.0",
+    "dotenv": "^16.4.7",
+    "google-auth-library": "^9.15.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

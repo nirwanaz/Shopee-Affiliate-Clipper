@@ -1,0 +1,50 @@
+name: Release Chrome Extension
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Catatan singkat pembaruan (opsional)"
+        type: string
+        default: "Pembaruan ekstensi Shopee Affiliate Batch Clipper."
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version & pack extension ZIP
+        id: pack
+        run: |
+          VERSION=$(node -p "require('./extension/manifest.json').version")
+          TAG="v${VERSION}"
+          ZIP_NAME="shopee-clipper-${TAG}.zip"
+          mkdir -p dist
+          (cd extension && zip -r "../dist/${ZIP_NAME}" .)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          ZIP_PATH="dist/${{ steps.pack.outputs.zip_name }}"
+          NOTES="${{ github.event.inputs.release_notes || 'Pembaruan ekstensi Shopee Affiliate Batch Clipper.' }}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ZIP_PATH}" --clobber
+          else
+            gh release create "${TAG}" "${ZIP_PATH}" \
+              --title "Shopee Batch Clipper ${TAG}" \
+              --notes "${NOTES}"
+          fi

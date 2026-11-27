@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Shopee Affiliate Batch Clipper",
+  "version": "1.1.0",
+  "description": "Tangkap banyak produk, toko, dan promo Shopee yang tampil di layar (popup & floating overlay) lalu kirim ke Google Sheets untuk auto-post Facebook & Threads.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardRead"],
+  "host_permissions": [
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*",
+    "https://api.github.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://affiliate.shopee.co.id/*"],
+      "js": ["page-bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://affiliate.shopee.co.id/*"],
+      "js": ["overlay.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["extractor.js"],
+      "matches": ["https://affiliate.shopee.co.id/*"]
+    }
+  ],
+  "action": {
+    "default_title": "Shopee Affiliate Batch Clipper",
+    "default_popup": "popup.html"
+  }
+}

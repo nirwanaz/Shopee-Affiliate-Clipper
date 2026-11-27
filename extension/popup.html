@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shopee Affiliate Batch Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div>
+        <h1>Shopee Batch Clipper</h1>
+        <p class="subtitle">FB Page &amp; Threads Auto-Post Queue</p>
+      </div>
+      <span id="queue-badge" class="badge">0 antrean</span>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="capture">1. Tangkap</button>
+      <button class="tab" data-tab="queue">2. Antrean &amp; Link</button>
+      <button class="tab" data-tab="settings">Pengaturan</button>
+    </nav>
+
+    <div id="status-banner" class="status-banner hidden"></div>
+
+    <!-- TAB 1: TANGKAP -->
+    <section id="tab-capture" class="tab-panel active">
+      <div class="card">
+        <p class="hint">
+          Buka halaman pencarian, toko, produk, atau Dashboard Shopee Affiliate, lalu klik tombol di bawah untuk menangkap produk yang tampil di layar.
+        </p>
+        <button id="btn-capture" class="btn btn-primary btn-full">
+          Tangkap Produk di Halaman Ini
+        </button>
+      </div>
+
+      <div id="capture-toolbar" class="toolbar hidden">
+        <label class="checkbox-label">
+          <input type="checkbox" id="chk-select-all" checked />
+          <span>Pilih Semua (<span id="capture-count">0</span>)</span>
+        </label>
+        <button id="btn-add-selected" class="btn btn-success btn-sm">
+          + Tambah ke Antrean
+        </button>
+      </div>
+
+      <div id="capture-list" class="item-list"></div>
+    </section>
+
+    <!-- TAB 2: ANTREAN & TAUTAN MASSAL -->
+    <section id="tab-queue" class="tab-panel">
+      <div class="card mass-box">
+        <div class="section-title">Alur Tautan Massal Shopee</div>
+        <p class="hint">
+          Salin URL produk → ubah di fitur <b>Tautan Massal</b> Shopee Affiliate → paste hasilnya di bawah (1 link per baris).
+        </p>
+        <div class="row gap-sm">
+          <button id="btn-copy-urls" class="btn btn-secondary btn-sm flex-1">
+            1. Salin URL Produk (<span id="need-link-count">0</span>)
+          </button>
+        </div>
+        <textarea
+          id="mass-links-input"
+          rows="3"
+          placeholder="2. Paste link s.shopee.co.id/... di sini (1 link per baris)"
+        ></textarea>
+        <button id="btn-apply-links" class="btn btn-primary btn-sm btn-full">
+          2. Pasangkan Link ke Antrean
+        </button>
+      </div>
+
+      <div class="toolbar">
+        <span class="hint-inline">
+          Siap kirim: <b id="ready-count">0</b>
+        </span>
+        <div class="row gap-xs">
+          <button id="btn-export-csv" class="btn btn-secondary btn-xs">CSV</button>
+          <button id="btn-clear-queue" class="btn btn-danger btn-xs">Hapus Semua</button>
+        </div>
+      </div>
+
+      <div id="queue-list" class="item-list"></div>
+
+      <div class="sticky-footer">
+        <button id="btn-send-sheets" class="btn btn-success btn-full">
+          Kirim Semua yang Siap ke Google Sheets
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 3: PENGATURAN -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card form-stack">
+        <label>
+          <span>Google Apps Script Webhook URL</span>
+          <input
+            type="url"
+            id="setting-webhook"
+            placeholder="https://script.google.com/macros/s/.../exec"
+          />
+        </label>
+        <label>
+          <span>Secret Token (harus sama dengan Code.gs)</span>
+          <input
+            type="password"
+            id="setting-token"
+            placeholder="Token rahasia Anda"
+          />
+        </label>
+        <label>
+          <span>Platform Default</span>
+          <input
+            type="text"
+            id="setting-platforms"
+            value="facebook,threads"
+            placeholder="facebook,threads"
+          />
+        </label>
+        <div class="row gap-sm">
+          <button id="btn-save-settings" class="btn btn-primary flex-1">
+            Simpan
+          </button>
+          <button id="btn-test-webhook" class="btn btn-secondary flex-1">
+            Tes Koneksi
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
