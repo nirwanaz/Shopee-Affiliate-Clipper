@@ -7,6 +7,7 @@
     UPDATE_CACHE: "affiliate_update_cache_v1",
   };
   const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 jam
+  const CUSTOM_LINK_BATCH_SIZE = 5;
   const CURRENT_VERSION =
     (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version) || "1.1.0";
 
@@ -433,7 +434,7 @@
             </button>
           </div>
           <button id="btn-team-copy-urls" class="btn btn-secondary btn-sm btn-full">
-            2. Salin URL shopee.co.id (<span id="team-url-count">0</span>)
+            2. Salin 5 URL Berikutnya (sisa <span id="team-url-count">0</span>)
           </button>
           <textarea
             id="team-links-input"
@@ -457,7 +458,7 @@
         <div class="card">
           <div class="section-title">Antrean Lokal &amp; Tautan Massal</div>
           <button id="btn-copy-urls" class="btn btn-secondary btn-sm btn-full">
-            1. Salin URL shopee.co.id (<span id="need-link-count">0</span>)
+            1. Salin 5 URL Berikutnya (sisa <span id="need-link-count">0</span>)
           </button>
           <textarea
             id="mass-links-input"
@@ -1042,7 +1043,7 @@
         originUrl: i.productUrl || "",
         imageUrl: i.imageUrl || "",
         notes: i.notes || "",
-        category: selectedCat === "AUTO" ? i.category || "AUTO" : selectedCat,
+        category: selectedCat === "AUTO" ? "AUTO" : selectedCat,
       }));
 
       const response = await chrome.runtime.sendMessage({
@@ -1061,8 +1062,9 @@
         ? response.data.categories
         : payloadItems.map((p) => p.category).filter((c) => c && c !== "AUTO");
       renderCategoryOptions(addedCats);
+      const modeLabel = response.data?.categorizedBy === "gemini" ? "AI Gemini" : "kata kunci";
       showStatus(
-        `Sukses! ${response.data.added} item masuk ke Master_Products & tab kategori (${response.data.skipped} duplikat dilewati).`,
+        `Sukses! ${response.data.added} item masuk via ${modeLabel} (${response.data.skipped} duplikat dilewati).`,
         "success"
       );
     } catch (err) {
@@ -1151,21 +1153,23 @@
   });
 
   els.btnTeamCopyUrls.addEventListener("click", async () => {
-    const urls = teamItems
+    const allEligible = teamItems
       .filter((i) => (!i.shopeeLink || !i.shopeeLink.trim()) && isCustomLinkEligible(i.originUrl))
       .map((i) => i.originUrl);
 
-    if (urls.length === 0) {
+    if (allEligible.length === 0) {
       showStatus(
-        "Tidak ada URL shopee.co.id di daftar ini. Pastikan Kurator menangkap dari Komisi XTRA, Penawaran Shopee, atau halaman shopee.co.id.",
+        "Tidak ada URL shopee.co.id yang tersisa. Semua sudah terpasang atau belum ada URL produk.",
         "info"
       );
       return;
     }
 
-    await navigator.clipboard.writeText(urls.join("\n"));
+    const batch = allEligible.slice(0, CUSTOM_LINK_BATCH_SIZE);
+    const remaining = allEligible.length - batch.length;
+    await navigator.clipboard.writeText(batch.join("\n"));
     showStatus(
-      `${urls.length} URL disalin! Paste ke kotak Link Khusus (/offer/custom_link) Shopee, lalu paste hasilnya di bawah.`,
+      `${batch.length} URL disalin (batch maks ${CUSTOM_LINK_BATCH_SIZE}, sisa ${remaining} lagi). Paste ke Link Khusus Shopee, lalu pasangkan hasilnya di bawah.`,
       "success"
     );
   });
@@ -1239,17 +1243,22 @@
 
   // TAB 3: ANTREAN LOKAL
   els.btnCopyUrls.addEventListener("click", async () => {
-    const urls = queueItems
+    const allEligible = queueItems
       .filter((i) => (!i.shopeeLink || !i.shopeeLink.trim()) && isCustomLinkEligible(i.productUrl))
       .map((i) => i.productUrl);
 
-    if (urls.length === 0) {
-      showStatus("Tidak ada URL shopee.co.id. Gunakan tombol Buat Link + Tempel.", "info");
+    if (allEligible.length === 0) {
+      showStatus("Tidak ada URL shopee.co.id tersisa. Gunakan tombol Buat Link + Tempel.", "info");
       return;
     }
 
-    await navigator.clipboard.writeText(urls.join("\n"));
-    showStatus(`${urls.length} URL disalin ke clipboard!`, "success");
+    const batch = allEligible.slice(0, CUSTOM_LINK_BATCH_SIZE);
+    const remaining = allEligible.length - batch.length;
+    await navigator.clipboard.writeText(batch.join("\n"));
+    showStatus(
+      `${batch.length} URL disalin (batch maks ${CUSTOM_LINK_BATCH_SIZE}, sisa ${remaining} lagi).`,
+      "success"
+    );
   });
 
   els.btnApplyLinks.addEventListener("click", async () => {

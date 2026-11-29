@@ -22,11 +22,30 @@ const SECRET_TOKEN =
   PropertiesService.getScriptProperties().getProperty("SECRET_TOKEN") ||
   "GANTI_DENGAN_TOKEN_RAHASIA_ANDA";
 
+// Opsional: simpan GEMINI_API_KEY di Apps Script -> Project Settings -> Script Properties
+// untuk mengaktifkan klasifikasi kategori massal berbasis AI (fallback otomatis ke kata kunci jika kosong/sibuk)
+const GEMINI_API_KEY =
+  PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY") || "";
+const GEMINI_CATEGORIZER_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
+
+const ALLOWED_CATEGORIES = [
+  "Makanan & Minuman",
+  "Gadget & Elektronik",
+  "Rumah Tangga & Dapur",
+  "Fashion",
+  "Skincare & Kecantikan",
+  "Ibu & Bayi",
+  "Otomotif",
+  "Kesehatan & Olahraga",
+  "Promo & Event",
+  "Umum",
+];
+
 // Pengaturan notifikasi update ekstensi (Opsi 2)
 // Ubah angka versi & link ZIP/GitHub Releases saat Anda merilis pembaruan untuk tim
-const LATEST_EXTENSION_VERSION = "1.1.0";
+const LATEST_EXTENSION_VERSION = "1.2.0";
 const EXTENSION_DOWNLOAD_URL = "";
-const EXTENSION_UPDATE_NOTES = "Floating Overlay, Auto-Kategori, dan Link Produk Asli.";
+const EXTENSION_UPDATE_NOTES = "AI Batch Categorizer (Gemini) dan batch 5 URL untuk Link Khusus.";
 
 const MASTER_HEADERS = [
   "product_id",
@@ -172,6 +191,84 @@ function detectCategory(productName, notes) {
     if (rule.pattern.test(text)) return rule.category;
   }
   return "Umum";
+}
+
+/**
+ * Klasifikasi massal (1 request untuk seluruh batch) menggunakan Gemini AI.
+ * Mengembalikan map { index: category } atau null jika API key kosong / gagal.
+ */
+function classifyBatchWithGemini(itemsToClassify) {
+  if (!GEMINI_API_KEY || !itemsToClassify || itemsToClassify.length === 0) {
+    return null;
+  }
+
+  const lines = itemsToClassify.map((entry) => {
+    const notePart = entry.notes ? ` | Catatan: ${entry.notes}` : "";
+    return `${entry.idx}. ${entry.productName}${notePart}`;
+  });
+
+  const prompt = [
+    "Klasifikasikan setiap produk Shopee berikut ke TEPAT SATU kategori dari daftar ini:",
+    ALLOWED_CATEGORIES.join(", "),
+    "",
+    "Aturan:",
+    "- Pilih berdasarkan produk UTAMA (misal 'Helm + Headset Bluetooth' adalah Otomotif, bukan Gadget).",
+    "- Gunakan hanya nama kategori persis seperti di daftar.",
+    '- Balas HANYA JSON object valid dengan key berupa nomor index string, contoh: {"0":"Otomotif","1":"Makanan & Minuman"}.',
+    "",
+    "Daftar produk:",
+    lines.join("\n"),
+  ].join("\n");
+
+  const payload = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+    },
+  });
+
+  for (const modelName of GEMINI_CATEGORIZER_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        modelName
+      )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+      const res = UrlFetchApp.fetch(url, {
+        method: "post",
+        contentType: "application/json",
+        payload,
+        muteHttpExceptions: true,
+      });
+
+      if (res.getResponseCode() !== 200) continue;
+
+      const data = JSON.parse(res.getContentText());
+      const rawText =
+        data &&
+        data.candidates &&
+        data.candidates[0] &&
+        data.candidates[0].content &&
+        data.candidates[0].content.parts &&
+        data.candidates[0].content.parts[0] &&
+        data.candidates[0].content.parts[0].text;
+
+      if (!rawText) continue;
+
+      const cleaned = String(rawText)
+        .replace(/^```json\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    } catch (_err) {
+      // Lanjut ke model fallback berikutnya
+    }
+  }
+
+  return null;
 }
 
 function doGet(e) {
@@ -327,8 +424,7 @@ function doPost(e) {
         }
       }
 
-      const rowsToAppend = [];
-      const rowsByCategory = {};
+      const pendingNew = [];
       let skipped = 0;
       let seq = lastRow;
       const createdAt = nowWibString();
@@ -363,17 +459,42 @@ function doPost(e) {
         seq++;
 
         const rawCategory = String(item.category || "").trim();
-        const category =
-          !rawCategory || rawCategory.toUpperCase() === "AUTO"
-            ? detectCategory(productName, notes)
-            : rawCategory;
+        const needsAuto = !rawCategory || rawCategory.toUpperCase() === "AUTO";
 
-        const rowData = [
-          shopeeId || `PRD-${seq}`,
+        pendingNew.push({
+          idx: pendingNew.length,
+          id: shopeeId || `PRD-${seq}`,
           productName,
           originUrl,
-          String(item.imageUrl || "").trim(),
+          imageUrl: String(item.imageUrl || "").trim(),
           notes,
+          rawCategory,
+          needsAuto,
+        });
+      }
+
+      // Klasifikasi batch via Gemini AI (1 request untuk semua item AUTO), fallback ke kata kunci
+      const autoItems = pendingNew.filter((p) => p.needsAuto);
+      const aiMap = autoItems.length > 0 ? classifyBatchWithGemini(autoItems) : null;
+      const allowedSet = new Set(ALLOWED_CATEGORIES);
+      const categorizedBy = aiMap ? "gemini" : "keyword";
+
+      const rowsToAppend = [];
+      const rowsByCategory = {};
+
+      for (const p of pendingNew) {
+        let category = p.rawCategory;
+        if (p.needsAuto) {
+          const aiCat = aiMap && aiMap[String(p.idx)] ? String(aiMap[String(p.idx)]).trim() : "";
+          category = allowedSet.has(aiCat) ? aiCat : detectCategory(p.productName, p.notes);
+        }
+
+        const rowData = [
+          p.id,
+          p.productName,
+          p.originUrl,
+          p.imageUrl,
+          p.notes,
           category,
           createdAt,
         ];
@@ -401,6 +522,7 @@ function doPost(e) {
         added: rowsToAppend.length,
         skipped,
         categories: Object.keys(rowsByCategory),
+        categorizedBy,
       });
     }
 
