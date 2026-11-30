@@ -574,9 +574,14 @@
             <input type="checkbox" id="acc-active" checked />
             <span>Aktifkan akun ini di jadwal auto-post</span>
           </label>
-          <button id="btn-sync-account" class="btn btn-success btn-full">
-            Simpan &amp; Sinkronkan Akun ke Server
-          </button>
+          <div class="row gap-sm">
+            <button id="btn-check-tokens" class="btn btn-secondary flex-1">
+              Cek Token &amp; Auto-Isi ID
+            </button>
+            <button id="btn-sync-account" class="btn btn-success flex-1">
+              Simpan &amp; Sinkronkan
+            </button>
+          </div>
         </div>
       </section>
 
@@ -667,6 +672,7 @@
     accThreadsId: $("#acc-threads-id"),
     accThreadsToken: $("#acc-threads-token"),
     accActive: $("#acc-active"),
+    btnCheckTokens: $("#btn-check-tokens"),
     btnSyncAccount: $("#btn-sync-account"),
   };
 
@@ -1590,6 +1596,58 @@
       if (!handleContextError(err)) {
         showStatus(`Gagal menyimpan pengaturan: ${err.message}`, "error");
       }
+    }
+  });
+
+  els.btnCheckTokens.addEventListener("click", async () => {
+    const fbToken = els.accFbToken.value.trim();
+    const threadsToken = els.accThreadsToken.value.trim();
+    if (!fbToken && !threadsToken) {
+      showStatus("Paste minimal 1 token (FB Page Token atau Threads Token) untuk dicek.", "info");
+      return;
+    }
+
+    els.btnCheckTokens.disabled = true;
+    showStatus("Memeriksa validitas token ke Meta Graph API...", "info");
+
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "VALIDATE_META_TOKENS",
+        fbToken,
+        threadsToken,
+      });
+
+      const msgs = [];
+      let hasError = false;
+
+      if (res?.fb) {
+        if (res.fb.valid) {
+          els.accFbId.value = res.fb.id;
+          if (!els.accDisplay.value.trim()) els.accDisplay.value = res.fb.name;
+          msgs.push(`FB OK: ${res.fb.name} (${res.fb.id})`);
+        } else {
+          hasError = true;
+          msgs.push(`FB GAGAL: ${res.fb.error}`);
+        }
+      }
+
+      if (res?.threads) {
+        if (res.threads.valid) {
+          els.accThreadsId.value = res.threads.id;
+          msgs.push(`Threads OK: @${res.threads.username} (${res.threads.id})`);
+        } else {
+          hasError = true;
+          msgs.push(`Threads GAGAL: ${res.threads.error}`);
+        }
+      }
+
+      showStatus(msgs.join(" | "), hasError ? "error" : "success");
+    } catch (err) {
+      if (!handleContextError(err)) {
+        showStatus(`Gagal cek token: ${err.message}`, "error");
+      }
+    } finally {
+      els.btnCheckTokens.disabled = false;
     }
   });
 

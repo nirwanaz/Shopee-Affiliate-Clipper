@@ -45,9 +45,9 @@ const ALLOWED_CATEGORIES = [
 
 // Pengaturan notifikasi update ekstensi (Opsi 2)
 // Ubah angka versi & link ZIP/GitHub Releases saat Anda merilis pembaruan untuk tim
-const LATEST_EXTENSION_VERSION = "1.3.0";
+const LATEST_EXTENSION_VERSION = "1.3.1";
 const EXTENSION_DOWNLOAD_URL = "";
-const EXTENSION_UPDATE_NOTES = "Multi-Akun per anggota tim dan sinkronisasi token terenkripsi (Users_Config).";
+const EXTENSION_UPDATE_NOTES = "Tombol Cek Token FB/Threads & Auto-Isi ID sebelum sinkronisasi.";
 
 const MASTER_HEADERS = [
   "product_id",

@@ -81,6 +81,81 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "VALIDATE_META_TOKENS") {
+    (async () => {
+      const result = { ok: true, fb: null, threads: null };
+      const { fbToken, threadsToken } = message;
+
+      if (fbToken && fbToken.trim()) {
+        try {
+          const fbRes = await fetch(
+            `https://graph.facebook.com/v22.0/me?fields=id,name,category&access_token=${encodeURIComponent(
+              fbToken.trim()
+            )}`
+          );
+          const fbData = await fbRes.json();
+          if (!fbRes.ok || fbData.error) {
+            result.fb = {
+              valid: false,
+              error: fbData.error?.message || `HTTP ${fbRes.status}`,
+            };
+          } else if (!fbData.category) {
+            result.fb = {
+              valid: false,
+              isUserToken: true,
+              id: fbData.id,
+              name: fbData.name,
+              error: `Ini User Token (${fbData.name}), bukan Page Access Token!`,
+            };
+          } else {
+            result.fb = {
+              valid: true,
+              id: fbData.id,
+              name: fbData.name,
+              category: fbData.category,
+            };
+          }
+        } catch (err) {
+          result.fb = {
+            valid: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+
+      if (threadsToken && threadsToken.trim()) {
+        try {
+          const thRes = await fetch(
+            `https://graph.threads.net/v1.0/me?fields=id,username&access_token=${encodeURIComponent(
+              threadsToken.trim()
+            )}`
+          );
+          const thData = await thRes.json();
+          if (!thRes.ok || thData.error) {
+            result.threads = {
+              valid: false,
+              error: thData.error?.message || `HTTP ${thRes.status}`,
+            };
+          } else {
+            result.threads = {
+              valid: true,
+              id: thData.id,
+              username: thData.username,
+            };
+          }
+        } catch (err) {
+          result.threads = {
+            valid: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+
+      sendResponse(result);
+    })();
+    return true;
+  }
+
   if (message.type === "UPSERT_ACCOUNT") {
     (async () => {
       try {
