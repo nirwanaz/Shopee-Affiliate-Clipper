@@ -15,12 +15,14 @@
 const LEGACY_SHEET_NAME = "Sheet1";
 const MASTER_SHEET_NAME = "Master_Products";
 const USER_QUEUES_SHEET_NAME = "User_Queues";
+const USERS_CONFIG_SHEET_NAME = "Users_Config";
 const AUTO_CREATE_CATEGORY_SHEETS = true;
-// Simpan SECRET_TOKEN di Apps Script -> Project Settings -> Script Properties,
-// atau ganti string fallback di bawah langsung di editor Apps Script (JANGAN commit token asli ke repo publik)
+// Simpan SECRET_TOKEN & ENCRYPTION_KEY di Apps Script -> Project Settings -> Script Properties
 const SECRET_TOKEN =
   PropertiesService.getScriptProperties().getProperty("SECRET_TOKEN") ||
   "GANTI_DENGAN_TOKEN_RAHASIA_ANDA";
+const ENCRYPTION_KEY =
+  PropertiesService.getScriptProperties().getProperty("ENCRYPTION_KEY") || "";
 
 // Opsional: simpan GEMINI_API_KEY di Apps Script -> Project Settings -> Script Properties
 // untuk mengaktifkan klasifikasi kategori massal berbasis AI (fallback otomatis ke kata kunci jika kosong/sibuk)
@@ -43,9 +45,9 @@ const ALLOWED_CATEGORIES = [
 
 // Pengaturan notifikasi update ekstensi (Opsi 2)
 // Ubah angka versi & link ZIP/GitHub Releases saat Anda merilis pembaruan untuk tim
-const LATEST_EXTENSION_VERSION = "1.2.0";
+const LATEST_EXTENSION_VERSION = "1.3.0";
 const EXTENSION_DOWNLOAD_URL = "";
-const EXTENSION_UPDATE_NOTES = "AI Batch Categorizer (Gemini) dan batch 5 URL untuk Link Khusus.";
+const EXTENSION_UPDATE_NOTES = "Multi-Akun per anggota tim dan sinkronisasi token terenkripsi (Users_Config).";
 
 const MASTER_HEADERS = [
   "product_id",
@@ -75,6 +77,19 @@ const USER_QUEUE_HEADERS = [
   "error_log",
 ];
 
+const USERS_CONFIG_HEADERS = [
+  "account_id",
+  "owner_name",
+  "display_name",
+  "tone",
+  "fb_page_id",
+  "fb_token_enc",
+  "threads_user_id",
+  "threads_token_enc",
+  "active",
+  "updated_at",
+];
+
 function jsonResponse(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
@@ -94,6 +109,70 @@ function getOrCreateSheet(ss, name, headers) {
 
 function nowWibString() {
   return Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyy-MM-dd HH:mm:ss") + " WIB";
+}
+
+/**
+ * Enkripsi terotentikasi (SHA-256 CTR + HMAC-SHA256) kompatibel dengan Node.js crypto.
+ * Format: enc:v1:<base64(nonce)>:<base64(ciphertext)>:<base64(hmac)>
+ */
+function sha256Bytes(bytes) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
+}
+
+function stringToUtf8Bytes(str) {
+  return Utilities.newBlob(String(str), "text/plain; charset=utf-8").getBytes();
+}
+
+function uint32BeBytes(num) {
+  return [
+    (num >>> 24) & 0xff,
+    (num >>> 16) & 0xff,
+    (num >>> 8) & 0xff,
+    num & 0xff,
+  ].map((b) => (b > 127 ? b - 256 : b));
+}
+
+function encryptToken(plaintext) {
+  const clean = String(plaintext || "").trim();
+  if (!clean) return "";
+  if (clean.indexOf("enc:v1:") === 0) return clean;
+  if (!ENCRYPTION_KEY) {
+    throw new Error(
+      "ENCRYPTION_KEY belum diatur di Apps Script -> Project Settings -> Script Properties."
+    );
+  }
+
+  const encKey = sha256Bytes(stringToUtf8Bytes("enc:" + ENCRYPTION_KEY));
+  const macKey = sha256Bytes(stringToUtf8Bytes("mac:" + ENCRYPTION_KEY));
+  const nonceSeed = Utilities.getUuid() + "|" + Date.now() + "|" + Math.random();
+  const nonce = sha256Bytes(stringToUtf8Bytes(nonceSeed)).slice(0, 16);
+
+  const plainBytes = stringToUtf8Bytes(clean);
+  const cipherBytes = [];
+
+  for (let offset = 0, counter = 0; offset < plainBytes.length; offset += 32, counter++) {
+    const blockInput = encKey.concat(nonce, uint32BeBytes(counter));
+    const keystream = sha256Bytes(blockInput);
+    const chunkLen = Math.min(32, plainBytes.length - offset);
+    for (let i = 0; i < chunkLen; i++) {
+      const p = plainBytes[offset + i] & 0xff;
+      const k = keystream[i] & 0xff;
+      const x = p ^ k;
+      cipherBytes.push(x > 127 ? x - 256 : x);
+    }
+  }
+
+  const macInput = nonce.concat(cipherBytes);
+  const tag = Utilities.computeHmacSha256Signature(macInput, macKey);
+
+  return (
+    "enc:v1:" +
+    Utilities.base64Encode(nonce) +
+    ":" +
+    Utilities.base64Encode(cipherBytes) +
+    ":" +
+    Utilities.base64Encode(tag)
+  );
 }
 
 function sanitizeSheetName(name) {
@@ -284,6 +363,7 @@ function doGet(e) {
     if (action === "ping") {
       const masterSheet = getOrCreateSheet(ss, MASTER_SHEET_NAME, MASTER_HEADERS);
       getOrCreateSheet(ss, USER_QUEUES_SHEET_NAME, USER_QUEUE_HEADERS);
+      getOrCreateSheet(ss, USERS_CONFIG_SHEET_NAME, USERS_CONFIG_HEADERS);
 
       // Kumpulkan daftar kategori unik yang sudah ada di Master_Products
       const categories = new Set();
@@ -395,12 +475,77 @@ function doPost(e) {
     }
 
     const action = String(body.action || "legacy_add").trim();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    // =========================================================================
+    // 0. MULTI-AKUN TIM: Simpan / perbarui 1 akun medsos ke Users_Config (terenkripsi)
+    // =========================================================================
+    if (action === "upsert_account") {
+      const acc = body.account || {};
+      const accountId = String(acc.accountId || "").trim().toLowerCase();
+      if (!accountId || !/^[a-z0-9_-]{2,40}$/.test(accountId)) {
+        return jsonResponse({
+          ok: false,
+          error: "Account ID wajib 2-40 karakter (huruf kecil, angka, _ atau -).",
+        });
+      }
+
+      const sheet = getOrCreateSheet(ss, USERS_CONFIG_SHEET_NAME, USERS_CONFIG_HEADERS);
+      const lastRow = sheet.getLastRow();
+      let existingRowIndex = -1;
+      let existingFbEnc = "";
+      let existingThreadsEnc = "";
+
+      if (lastRow >= 2) {
+        const rows = sheet.getRange(2, 1, lastRow - 1, USERS_CONFIG_HEADERS.length).getValues();
+        for (let i = 0; i < rows.length; i++) {
+          if (String(rows[i][0] || "").trim().toLowerCase() === accountId) {
+            existingRowIndex = i + 2;
+            existingFbEnc = String(rows[i][5] || "").trim();
+            existingThreadsEnc = String(rows[i][7] || "").trim();
+            break;
+          }
+        }
+      }
+
+      const fbTokenRaw = String(acc.fbPageAccessToken || "").trim();
+      const threadsTokenRaw = String(acc.threadsAccessToken || "").trim();
+
+      const fbTokenEnc = fbTokenRaw ? encryptToken(fbTokenRaw) : existingFbEnc;
+      const threadsTokenEnc = threadsTokenRaw ? encryptToken(threadsTokenRaw) : existingThreadsEnc;
+
+      const rowValues = [
+        accountId,
+        String(acc.ownerName || accountId).trim(),
+        String(acc.displayName || accountId).trim(),
+        String(acc.tone || "").trim(),
+        String(acc.fbPageId || "").trim(),
+        fbTokenEnc,
+        String(acc.threadsUserId || "").trim(),
+        threadsTokenEnc,
+        acc.active === false ? "FALSE" : "TRUE",
+        nowWibString(),
+      ];
+
+      if (existingRowIndex >= 2) {
+        sheet.getRange(existingRowIndex, 1, 1, USERS_CONFIG_HEADERS.length).setValues([rowValues]);
+      } else {
+        sheet.appendRow(rowValues);
+      }
+
+      return jsonResponse({
+        ok: true,
+        accountId,
+        updated: existingRowIndex >= 2,
+        hasFbToken: Boolean(fbTokenEnc),
+        hasThreadsToken: Boolean(threadsTokenEnc),
+      });
+    }
+
     const items = Array.isArray(body.items) ? body.items : [];
     if (items.length === 0) {
       return jsonResponse({ ok: false, error: "Tidak ada item yang dikirim." });
     }
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
 
     // =========================================================================
     // 1. KURATOR: Tambah produk ke Master_Products (dengan kategori)

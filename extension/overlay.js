@@ -4,6 +4,7 @@
   const STORAGE_KEYS = {
     QUEUE: "affiliate_queue_v1",
     SETTINGS: "affiliate_settings_v1",
+    ACCOUNTS: "affiliate_accounts_v1",
     UPDATE_CACHE: "affiliate_update_cache_v1",
   };
   const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 jam
@@ -42,10 +43,11 @@
   let teamItems = [];
   let queueItems = [];
   let availableCategories = [...DEFAULT_CATEGORIES];
+  let accounts = [];
   let settings = {
     webhookUrl: "",
     token: "",
-    userId: "user_a",
+    userId: "seankycookies",
     platforms: "facebook,threads",
   };
   let extractorModulePromise = null;
@@ -148,7 +150,20 @@
         color: #ffffff;
       }
       .header h2 { margin: 0; font-size: 14px; font-weight: 700; }
-      .header-sub { margin: 2px 0 0; font-size: 11px; opacity: 0.9; }
+      .header-sub { margin: 4px 0 0; font-size: 11px; opacity: 0.95; display: flex; align-items: center; gap: 6px; }
+      .header-account-select {
+        width: auto;
+        max-width: 170px;
+        padding: 2px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 4px;
+        border: 1px solid rgba(255,255,255,0.4);
+        background: rgba(255,255,255,0.18);
+        color: #ffffff;
+        cursor: pointer;
+      }
+      .header-account-select option { color: #111827; background: #ffffff; }
       .header-right { display: flex; align-items: center; gap: 8px; }
       .close-btn {
         background: rgba(255, 255, 255, 0.2);
@@ -362,7 +377,10 @@
       <div class="header">
         <div>
           <h2>Shopee Batch Clipper <span style="font-weight:400;font-size:11px;opacity:0.85;">v${escapeHtml(CURRENT_VERSION)}</span></h2>
-          <p id="header-user" class="header-sub">User: user_a</p>
+          <div class="header-sub">
+            <span>Akun:</span>
+            <select id="header-account-select" class="header-account-select" title="Ganti akun aktif"></select>
+          </div>
         </div>
         <div class="header-right">
           <span id="header-badge" class="fab-badge">0 antrean</span>
@@ -481,29 +499,84 @@
         <div id="queue-list" class="item-list"></div>
       </section>
 
-      <!-- TAB 4: PENGATURAN -->
+      <!-- TAB 4: PENGATURAN & MULTI-AKUN -->
       <section id="panel-settings" class="panel">
         <div class="card form-stack">
-          <label>
-            <span>User ID Anda (untuk Mode Tim, mis: user_a, user_b)</span>
-            <input type="text" id="setting-userid" placeholder="user_a" />
-          </label>
+          <div class="section-title">1. Koneksi Google Sheets (Server)</div>
           <label>
             <span>Google Apps Script Webhook URL</span>
             <input type="url" id="setting-webhook" placeholder="https://script.google.com/macros/s/.../exec" />
           </label>
           <label>
-            <span>Secret Token (sama dengan Code.gs)</span>
+            <span>Secret Token (sama dengan Script Properties)</span>
             <input type="password" id="setting-token" placeholder="Token rahasia tim" />
+          </label>
+          <div class="row gap-sm">
+            <button id="btn-save-settings" class="btn btn-primary flex-1">Simpan Koneksi</button>
+            <button id="btn-test-webhook" class="btn btn-secondary flex-1">Tes Koneksi</button>
+          </div>
+        </div>
+
+        <div class="card form-stack">
+          <div class="toolbar">
+            <div class="section-title">2. Kelola Multi-Akun Medsos</div>
+            <div class="row gap-xs">
+              <button id="btn-account-new" class="btn btn-indigo btn-xs">+ Akun Baru</button>
+              <button id="btn-account-del" class="btn btn-danger btn-xs">Hapus</button>
+            </div>
+          </div>
+          <p class="hint">
+            1 anggota tim bisa punya banyak akun (mis. <b>budi_gadget</b>, <b>budi_rumah</b>). Token dienkripsi otomatis saat disimpan ke <b>Users_Config</b> — tidak perlu ubah GitHub Secrets.
+          </p>
+          <label>
+            <span>Pilih Akun untuk Diedit</span>
+            <select id="account-selector"></select>
+          </label>
+          <label>
+            <span>Account ID (unik, huruf kecil/angka/_/-)</span>
+            <input type="text" id="acc-id" placeholder="mis: seankycookies_gadget" />
+          </label>
+          <div class="row gap-xs">
+            <label class="flex-1">
+              <span>Nama Pemilik / Tim</span>
+              <input type="text" id="acc-owner" placeholder="mis: seankycookies" />
+            </label>
+            <label class="flex-1">
+              <span>Nama Tampilan</span>
+              <input type="text" id="acc-display" placeholder="mis: Trek Java Gadget" />
+            </label>
+          </div>
+          <label>
+            <span>Gaya Bahasa Caption AI (Tone)</span>
+            <input type="text" id="acc-tone" placeholder="Santai & informatif seperti teman merekomendasikan barang" />
           </label>
           <label>
             <span>Platform Default</span>
             <input type="text" id="setting-platforms" value="facebook,threads" placeholder="facebook,threads" />
           </label>
-          <div class="row gap-sm">
-            <button id="btn-save-settings" class="btn btn-primary flex-1">Simpan</button>
-            <button id="btn-test-webhook" class="btn btn-secondary flex-1">Tes Koneksi</button>
-          </div>
+          <label>
+            <span>Facebook Page ID</span>
+            <input type="text" id="acc-fb-id" placeholder="496730820199999" />
+          </label>
+          <label>
+            <span>Facebook Page Access Token (kosongkan jika tidak diubah)</span>
+            <input type="password" id="acc-fb-token" placeholder="EAA..." />
+          </label>
+          <label>
+            <span>Threads User ID</span>
+            <input type="text" id="acc-threads-id" placeholder="29904715132468010" />
+          </label>
+          <label>
+            <span>Threads Access Token (kosongkan jika tidak diubah)</span>
+            <input type="password" id="acc-threads-token" placeholder="THAA..." />
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="acc-active" checked />
+            <span>Aktifkan akun ini di jadwal auto-post</span>
+          </label>
+          <button id="btn-sync-account" class="btn btn-success btn-full">
+            Simpan &amp; Sinkronkan Akun ke Server
+          </button>
         </div>
       </section>
 
@@ -529,7 +602,7 @@
     fabBadge: $("#fab-badge"),
     fabUpdateDot: $("#fab-update-dot"),
     drawer: $("#drawer"),
-    headerUser: $("#header-user"),
+    headerAccountSelect: $("#header-account-select"),
     headerBadge: $("#header-badge"),
     btnClose: $("#btn-close"),
     tabs: $$(".tab"),
@@ -576,12 +649,25 @@
     queueFooter: $("#queue-footer"),
     btnSendSheets: $("#btn-send-sheets"),
 
-    settingUserId: $("#setting-userid"),
     settingWebhook: $("#setting-webhook"),
     settingToken: $("#setting-token"),
     settingPlatforms: $("#setting-platforms"),
     btnSaveSettings: $("#btn-save-settings"),
     btnTestWebhook: $("#btn-test-webhook"),
+
+    accountSelector: $("#account-selector"),
+    btnAccountNew: $("#btn-account-new"),
+    btnAccountDel: $("#btn-account-del"),
+    accId: $("#acc-id"),
+    accOwner: $("#acc-owner"),
+    accDisplay: $("#acc-display"),
+    accTone: $("#acc-tone"),
+    accFbId: $("#acc-fb-id"),
+    accFbToken: $("#acc-fb-token"),
+    accThreadsId: $("#acc-threads-id"),
+    accThreadsToken: $("#acc-threads-token"),
+    accActive: $("#acc-active"),
+    btnSyncAccount: $("#btn-sync-account"),
   };
 
   function showStatus(message, type = "info") {
@@ -719,23 +805,88 @@
     }
   }
 
+  function ensureDefaultAccount() {
+    if (!Array.isArray(accounts) || accounts.length === 0) {
+      const fallbackId = (settings.userId || "seankycookies").toLowerCase();
+      accounts = [
+        {
+          accountId: fallbackId,
+          ownerName: fallbackId,
+          displayName: fallbackId,
+          tone: "",
+          platforms: settings.platforms || "facebook,threads",
+          fbPageId: "",
+          threadsUserId: "",
+          active: true,
+        },
+      ];
+    }
+    if (!accounts.some((a) => a.accountId === settings.userId)) {
+      settings.userId = accounts[0].accountId;
+    }
+  }
+
+  function fillAccountForm(account) {
+    if (!account) return;
+    els.accId.value = account.accountId || "";
+    els.accOwner.value = account.ownerName || "";
+    els.accDisplay.value = account.displayName || "";
+    els.accTone.value = account.tone || "";
+    els.settingPlatforms.value = account.platforms || settings.platforms || "facebook,threads";
+    els.accFbId.value = account.fbPageId || "";
+    els.accFbToken.value = "";
+    els.accThreadsId.value = account.threadsUserId || "";
+    els.accThreadsToken.value = "";
+    els.accActive.checked = account.active !== false;
+  }
+
+  function renderAccountControls() {
+    ensureDefaultAccount();
+    const optionsHtml = accounts
+      .map((a) => {
+        const label =
+          a.displayName && a.displayName !== a.accountId
+            ? `${a.displayName} (${a.accountId})`
+            : a.accountId;
+        return `<option value="${escapeHtml(a.accountId)}">${escapeHtml(label)}</option>`;
+      })
+      .join("");
+
+    els.headerAccountSelect.innerHTML = optionsHtml;
+    els.headerAccountSelect.value = settings.userId;
+
+    els.accountSelector.innerHTML = optionsHtml;
+    els.accountSelector.value = settings.userId;
+
+    const current = accounts.find((a) => a.accountId === settings.userId) || accounts[0];
+    fillAccountForm(current);
+  }
+
+  async function persistAccountsAndSettings() {
+    if (!isExtensionContextValid()) return;
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.ACCOUNTS]: accounts,
+      [STORAGE_KEYS.SETTINGS]: settings,
+    });
+  }
+
   async function loadState() {
     if (!isExtensionContextValid()) return;
     try {
       const data = await chrome.storage.local.get([
         STORAGE_KEYS.QUEUE,
         STORAGE_KEYS.SETTINGS,
+        STORAGE_KEYS.ACCOUNTS,
         STORAGE_KEYS.UPDATE_CACHE,
       ]);
       queueItems = Array.isArray(data[STORAGE_KEYS.QUEUE]) ? data[STORAGE_KEYS.QUEUE] : [];
       if (data[STORAGE_KEYS.SETTINGS]) {
         settings = { ...settings, ...data[STORAGE_KEYS.SETTINGS] };
       }
-      els.settingUserId.value = settings.userId || "user_a";
+      accounts = Array.isArray(data[STORAGE_KEYS.ACCOUNTS]) ? data[STORAGE_KEYS.ACCOUNTS] : [];
       els.settingWebhook.value = settings.webhookUrl || "";
       els.settingToken.value = settings.token || "";
-      els.settingPlatforms.value = settings.platforms || "facebook,threads";
-      els.headerUser.textContent = `User: ${settings.userId || "user_a"}`;
+      renderAccountControls();
       renderQueue();
       if (data[STORAGE_KEYS.UPDATE_CACHE]) {
         applyUpdateInfo(data[STORAGE_KEYS.UPDATE_CACHE]);
@@ -1370,22 +1521,160 @@
     }
   });
 
-  // TAB 4: SETTING
+  // TAB 4: SETTING & MULTI-AKUN
+  els.headerAccountSelect.addEventListener("change", async (e) => {
+    const nextId = e.target.value;
+    settings.userId = nextId;
+    const found = accounts.find((a) => a.accountId === nextId);
+    if (found?.platforms) settings.platforms = found.platforms;
+    renderAccountControls();
+    teamItems = [];
+    renderTeamList();
+    try {
+      await persistAccountsAndSettings();
+      showStatus(`Beralih ke akun aktif: ${nextId}`, "info");
+    } catch (err) {
+      handleContextError(err);
+    }
+  });
+
+  els.accountSelector.addEventListener("change", (e) => {
+    const found = accounts.find((a) => a.accountId === e.target.value);
+    if (found) fillAccountForm(found);
+  });
+
+  els.btnAccountNew.addEventListener("click", () => {
+    clearStatus();
+    const baseOwner = els.accOwner.value.trim() || settings.userId.split("_")[0] || "tim";
+    fillAccountForm({
+      accountId: "",
+      ownerName: baseOwner,
+      displayName: "",
+      tone: "",
+      platforms: "facebook,threads",
+      fbPageId: "",
+      threadsUserId: "",
+      active: true,
+    });
+    els.accId.focus();
+    showStatus("Isi Account ID baru (mis. budi_fashion) lalu klik Simpan & Sinkronkan.", "info");
+  });
+
+  els.btnAccountDel.addEventListener("click", async () => {
+    if (accounts.length <= 1) {
+      showStatus("Minimal harus ada 1 akun lokal.", "info");
+      return;
+    }
+    const targetId = els.accountSelector.value;
+    accounts = accounts.filter((a) => a.accountId !== targetId);
+    settings.userId = accounts[0].accountId;
+    renderAccountControls();
+    try {
+      await persistAccountsAndSettings();
+      showStatus(`Akun lokal '${targetId}' dihapus. (Untuk menonaktifkan di server, ubah active=FALSE di Users_Config).`, "info");
+    } catch (err) {
+      handleContextError(err);
+    }
+  });
+
   els.btnSaveSettings.addEventListener("click", async () => {
     settings = {
-      userId: (els.settingUserId.value.trim() || "user_a").toLowerCase(),
+      ...settings,
       webhookUrl: els.settingWebhook.value.trim(),
       token: els.settingToken.value.trim(),
-      platforms: els.settingPlatforms.value.trim() || "facebook,threads",
     };
     try {
-      await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: settings });
-      els.headerUser.textContent = `User: ${settings.userId}`;
-      showStatus("Pengaturan berhasil disimpan.", "success");
+      await persistAccountsAndSettings();
+      showStatus("Pengaturan koneksi berhasil disimpan.", "success");
     } catch (err) {
       if (!handleContextError(err)) {
         showStatus(`Gagal menyimpan pengaturan: ${err.message}`, "error");
       }
+    }
+  });
+
+  els.btnSyncAccount.addEventListener("click", async () => {
+    const webhookUrl = els.settingWebhook.value.trim() || settings.webhookUrl;
+    const token = els.settingToken.value.trim() || settings.token;
+    if (!webhookUrl || !token) {
+      showStatus("Isi Webhook URL & Secret Token di bagian 1 terlebih dahulu.", "error");
+      return;
+    }
+
+    const accountId = els.accId.value.trim().toLowerCase();
+    if (!accountId || !/^[a-z0-9_-]{2,40}$/.test(accountId)) {
+      showStatus("Account ID wajib 2-40 karakter (huruf kecil, angka, _ atau -).", "error");
+      return;
+    }
+
+    const accountPayload = {
+      accountId,
+      ownerName: els.accOwner.value.trim() || accountId,
+      displayName: els.accDisplay.value.trim() || accountId,
+      tone: els.accTone.value.trim(),
+      platforms: els.settingPlatforms.value.trim() || "facebook,threads",
+      fbPageId: els.accFbId.value.trim(),
+      fbPageAccessToken: els.accFbToken.value.trim(),
+      threadsUserId: els.accThreadsId.value.trim(),
+      threadsAccessToken: els.accThreadsToken.value.trim(),
+      active: els.accActive.checked,
+    };
+
+    els.btnSyncAccount.disabled = true;
+    showStatus(`Mengenkripsi & menyimpan akun '${accountId}' ke Users_Config...`, "info");
+
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: "UPSERT_ACCOUNT",
+        webhookUrl,
+        token,
+        account: accountPayload,
+      });
+
+      if (!response?.ok) {
+        throw new Error(response?.error || "Gagal menyimpan akun ke server.");
+      }
+
+      // Simpan profil lokal (TANPA menyimpan token mentah di browser storage)
+      const localProfile = {
+        accountId: accountPayload.accountId,
+        ownerName: accountPayload.ownerName,
+        displayName: accountPayload.displayName,
+        tone: accountPayload.tone,
+        platforms: accountPayload.platforms,
+        fbPageId: accountPayload.fbPageId,
+        threadsUserId: accountPayload.threadsUserId,
+        active: accountPayload.active,
+      };
+      const existingIdx = accounts.findIndex((a) => a.accountId === accountId);
+      if (existingIdx >= 0) {
+        accounts[existingIdx] = localProfile;
+      } else {
+        accounts.push(localProfile);
+      }
+
+      settings = {
+        ...settings,
+        webhookUrl,
+        token,
+        userId: accountId,
+        platforms: localProfile.platforms,
+      };
+      await persistAccountsAndSettings();
+      renderAccountControls();
+
+      showStatus(
+        `Akun '${accountId}' berhasil disinkronkan (terenkripsi)! FB: ${
+          response.data.hasFbToken ? "OK" : "-"
+        } | Threads: ${response.data.hasThreadsToken ? "OK" : "-"}`,
+        "success"
+      );
+    } catch (err) {
+      if (!handleContextError(err)) {
+        showStatus(`Gagal sinkron akun: ${err.message}`, "error");
+      }
+    } finally {
+      els.btnSyncAccount.disabled = false;
     }
   });
 
@@ -1427,13 +1716,17 @@
         : [];
       renderQueue();
     }
+    if (changes[STORAGE_KEYS.ACCOUNTS]?.newValue) {
+      accounts = Array.isArray(changes[STORAGE_KEYS.ACCOUNTS].newValue)
+        ? changes[STORAGE_KEYS.ACCOUNTS].newValue
+        : [];
+      renderAccountControls();
+    }
     if (changes[STORAGE_KEYS.SETTINGS]?.newValue) {
       settings = { ...settings, ...changes[STORAGE_KEYS.SETTINGS].newValue };
-      els.settingUserId.value = settings.userId || "user_a";
       els.settingWebhook.value = settings.webhookUrl || "";
       els.settingToken.value = settings.token || "";
-      els.settingPlatforms.value = settings.platforms || "facebook,threads";
-      els.headerUser.textContent = `User: ${settings.userId || "user_a"}`;
+      renderAccountControls();
     }
   });
 

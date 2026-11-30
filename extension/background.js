@@ -81,6 +81,28 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "UPSERT_ACCOUNT") {
+    (async () => {
+      try {
+        const { webhookUrl, token, account } = message;
+        const res = await fetch(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "upsert_account",
+            token,
+            account,
+          }),
+        });
+        const data = await res.json();
+        sendResponse({ ok: Boolean(data.ok), data, error: data.error });
+      } catch (err) {
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === "SEND_TO_SHEETS") {
     (async () => {
       try {
