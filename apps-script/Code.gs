@@ -824,3 +824,88 @@ function doPost(e) {
     });
   }
 }
+
+/**
+ * Memicu GitHub Actions (`workflow_dispatch`) tepat waktu agar tidak kena delay cron GitHub.
+ * Wajib isi di Apps Script -> Project Settings -> Script Properties:
+ *   - GITHUB_PAT           : Fine-grained PAT dengan izin Actions (Read and write) pada repo autopost
+ *   - GITHUB_AUTOPOST_REPO : (opsional) default "nirwanaz/Shopee-Affiliate-AutoPost"
+ */
+function triggerGitHubAutoPost() {
+  const props = PropertiesService.getScriptProperties();
+  const pat = (props.getProperty("GITHUB_PAT") || "").trim();
+  const repo = (props.getProperty("GITHUB_AUTOPOST_REPO") || "nirwanaz/Shopee-Affiliate-AutoPost").trim();
+
+  if (!pat) {
+    throw new Error("GITHUB_PAT belum diisi di Apps Script -> Project Settings -> Script Properties.");
+  }
+
+  // Hemat kuota GitHub Actions: cek dulu apakah ada minimal 1 baris 'pending' di User_Queues
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const queueSheet = ss.getSheetByName(USER_QUEUES_SHEET_NAME);
+  let hasPending = false;
+  if (queueSheet && queueSheet.getLastRow() >= 2) {
+    const statuses = queueSheet.getRange(2, 11, queueSheet.getLastRow() - 1, 1).getValues(); // Kolom K = status
+    for (const row of statuses) {
+      const s = String(row[0] || "").trim().toLowerCase();
+      if (s === "" || s === "pending") {
+        hasPending = true;
+        break;
+      }
+    }
+  }
+
+  if (!hasPending) {
+    Logger.log("[Trigger] Tidak ada antrean 'pending' di User_Queues. Skip trigger GitHub Actions.");
+    return;
+  }
+
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/autopost.yml/dispatches`;
+  const res = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      Authorization: "Bearer " + pat,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    payload: JSON.stringify({
+      ref: "main",
+      inputs: {
+        dry_run: "false",
+        check_tokens: "false",
+      },
+    }),
+    muteHttpExceptions: true,
+  });
+
+  const code = res.getResponseCode();
+  if (code !== 204) {
+    throw new Error(`Gagal memicu GitHub Actions (HTTP ${code}): ${res.getContentText()}`);
+  }
+  Logger.log(`[Trigger] Berhasil memicu GitHub Actions (${repo}) pada ${nowWibString()}`);
+}
+
+/**
+ * Jalankan fungsi ini SEKALI di editor Apps Script (pilih setupAutoPostTriggers -> Run)
+ * untuk otomatis membuat 3 jadwal harian tepat waktu: 09:00, 13:00, dan 19:00 WIB.
+ */
+function setupAutoPostTriggers() {
+  const existing = ScriptApp.getProjectTriggers();
+  for (const t of existing) {
+    if (t.getHandlerFunction() === "triggerGitHubAutoPost") {
+      ScriptApp.deleteTrigger(t);
+    }
+  }
+
+  const hoursWib = [9, 13, 19];
+  for (const h of hoursWib) {
+    ScriptApp.newTrigger("triggerGitHubAutoPost")
+      .timeBased()
+      .everyDays(1)
+      .atHour(h)
+      .inTimezone("Asia/Jakarta")
+      .create();
+  }
+  Logger.log("Berhasil memasang 3 trigger harian: 09:00, 13:00, dan 19:00 WIB.");
+}
