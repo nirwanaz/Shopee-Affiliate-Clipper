@@ -90,25 +90,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         try {
           const cleanFbToken = fbToken.trim();
           const fbRes = await fetch(
-            `https://graph.facebook.com/v22.0/me?fields=id,name&metadata=1&access_token=${encodeURIComponent(
+            `https://graph.facebook.com/v22.0/me?fields=id,name,category&access_token=${encodeURIComponent(
               cleanFbToken
             )}`
           );
           const fbData = await fbRes.json();
-          const nodeType = fbData?.metadata?.type || "";
+          const isUserTokenErr =
+            fbData?.error?.code === 100 && /category/i.test(String(fbData.error.message || ""));
 
-          if (!fbRes.ok || fbData.error) {
-            result.fb = {
-              valid: false,
-              error: fbData.error?.message || `HTTP ${fbRes.status}`,
-            };
-          } else if (nodeType === "page") {
+          if (fbRes.ok && !fbData.error && fbData.category) {
             result.fb = {
               valid: true,
               id: fbData.id,
               name: fbData.name,
+              category: fbData.category,
             };
-          } else {
+          } else if (isUserTokenErr) {
             // Ini User Token — coba tukar otomatis ke Page Access Token lewat /me/accounts
             const accRes = await fetch(
               `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(
@@ -132,11 +129,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
               result.fb = {
                 valid: false,
                 isUserToken: true,
-                id: fbData.id,
-                name: fbData.name,
-                error: `Ini masih User Token (${fbData.name}), bukan Page Access Token — dan belum ada Page di /me/accounts. Pastikan Page dicentang & izin pages_show_list + business_management aktif.`,
+                error:
+                  "Ini masih User Token (profil pribadi), bukan Page Access Token — dan belum ada Page di /me/accounts. Pastikan Page dicentang & izin pages_show_list + business_management aktif.",
               };
             }
+          } else {
+            result.fb = {
+              valid: false,
+              error: fbData.error?.message || `HTTP ${fbRes.status}`,
+            };
           }
         } catch (err) {
           result.fb = {
