@@ -45,9 +45,9 @@ const ALLOWED_CATEGORIES = [
 
 // Pengaturan notifikasi update ekstensi (Opsi 2)
 // Ubah angka versi & link ZIP/GitHub Releases saat Anda merilis pembaruan untuk tim
-const LATEST_EXTENSION_VERSION = "1.3.1";
+const LATEST_EXTENSION_VERSION = "1.3.2";
 const EXTENSION_DOWNLOAD_URL = "";
-const EXTENSION_UPDATE_NOTES = "Tombol Cek Token FB/Threads & Auto-Isi ID sebelum sinkronisasi.";
+const EXTENSION_UPDATE_NOTES = "Auto-tukar FB User Token ke Page Token & trigger jadwal Engagement 70/30.";
 
 const MASTER_HEADERS = [
   "product_id",
@@ -874,6 +874,7 @@ function triggerGitHubAutoPost() {
       inputs: {
         dry_run: "false",
         check_tokens: "false",
+        engagement_only: "false",
       },
     }),
     muteHttpExceptions: true,
@@ -887,19 +888,69 @@ function triggerGitHubAutoPost() {
 }
 
 /**
+ * Memicu posting konten ORGANIK / ENGAGEMENT (tanpa link jualan) untuk semua akun aktif
+ * guna menaikkan reach & monetisasi Facebook Content Monetization.
+ */
+function triggerGitHubEngagement() {
+  const props = PropertiesService.getScriptProperties();
+  const pat = (props.getProperty("GITHUB_PAT") || "").trim();
+  const repo = (props.getProperty("GITHUB_AUTOPOST_REPO") || "nirwanaz/Shopee-Affiliate-AutoPost").trim();
+
+  if (!pat) {
+    throw new Error("GITHUB_PAT belum diisi di Apps Script -> Project Settings -> Script Properties.");
+  }
+
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/autopost.yml/dispatches`;
+  const res = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      Authorization: "Bearer " + pat,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    payload: JSON.stringify({
+      ref: "main",
+      inputs: {
+        dry_run: "false",
+        check_tokens: "false",
+        engagement_only: "true",
+      },
+    }),
+    muteHttpExceptions: true,
+  });
+
+  const code = res.getResponseCode();
+  if (code !== 204) {
+    throw new Error(`Gagal memicu Engagement GitHub Actions (HTTP ${code}): ${res.getContentText()}`);
+  }
+  Logger.log(`[Trigger] Berhasil memicu Engagement Post (${repo}) pada ${nowWibString()}`);
+}
+
+/**
  * Jalankan fungsi ini SEKALI di editor Apps Script (pilih setupAutoPostTriggers -> Run)
- * untuk otomatis membuat 3 jadwal harian tepat waktu: 09:00, 13:00, dan 19:00 WIB.
+ * untuk memasang jadwal rasio 70/30 otomatis:
+ * - Engagement organik (tanpa link): 08:00 & 16:00 WIB
+ * - Affiliate produk: 12:00 & 19:00 WIB
  */
 function setupAutoPostTriggers() {
   const existing = ScriptApp.getProjectTriggers();
   for (const t of existing) {
-    if (t.getHandlerFunction() === "triggerGitHubAutoPost") {
+    const fn = t.getHandlerFunction();
+    if (fn === "triggerGitHubAutoPost" || fn === "triggerGitHubEngagement") {
       ScriptApp.deleteTrigger(t);
     }
   }
 
-  const hoursWib = [9, 13, 19];
-  for (const h of hoursWib) {
+  for (const h of [8, 16]) {
+    ScriptApp.newTrigger("triggerGitHubEngagement")
+      .timeBased()
+      .everyDays(1)
+      .atHour(h)
+      .inTimezone("Asia/Jakarta")
+      .create();
+  }
+  for (const h of [12, 19]) {
     ScriptApp.newTrigger("triggerGitHubAutoPost")
       .timeBased()
       .everyDays(1)
@@ -907,5 +958,5 @@ function setupAutoPostTriggers() {
       .inTimezone("Asia/Jakarta")
       .create();
   }
-  Logger.log("Berhasil memasang 3 trigger harian: 09:00, 13:00, dan 19:00 WIB.");
+  Logger.log("Berhasil memasang 4 trigger harian: Engagement (08:00, 16:00) + Affiliate (12:00, 19:00) WIB.");
 }

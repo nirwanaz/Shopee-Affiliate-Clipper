@@ -88,32 +88,55 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       if (fbToken && fbToken.trim()) {
         try {
+          const cleanFbToken = fbToken.trim();
           const fbRes = await fetch(
-            `https://graph.facebook.com/v22.0/me?fields=id,name,category&access_token=${encodeURIComponent(
-              fbToken.trim()
+            `https://graph.facebook.com/v22.0/me?fields=id,name&metadata=1&access_token=${encodeURIComponent(
+              cleanFbToken
             )}`
           );
           const fbData = await fbRes.json();
+          const nodeType = fbData?.metadata?.type || "";
+
           if (!fbRes.ok || fbData.error) {
             result.fb = {
               valid: false,
               error: fbData.error?.message || `HTTP ${fbRes.status}`,
             };
-          } else if (!fbData.category) {
-            result.fb = {
-              valid: false,
-              isUserToken: true,
-              id: fbData.id,
-              name: fbData.name,
-              error: `Ini User Token (${fbData.name}), bukan Page Access Token!`,
-            };
-          } else {
+          } else if (nodeType === "page") {
             result.fb = {
               valid: true,
               id: fbData.id,
               name: fbData.name,
-              category: fbData.category,
             };
+          } else {
+            // Ini User Token — coba tukar otomatis ke Page Access Token lewat /me/accounts
+            const accRes = await fetch(
+              `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(
+                cleanFbToken
+              )}`
+            );
+            const accData = await accRes.json();
+            const pages = Array.isArray(accData?.data) ? accData.data : [];
+            const firstPage = pages.find((p) => p && p.id && p.access_token);
+
+            if (firstPage) {
+              result.fb = {
+                valid: true,
+                convertedFromUserToken: true,
+                id: firstPage.id,
+                name: firstPage.name,
+                pageAccessToken: firstPage.access_token,
+                totalPages: pages.length,
+              };
+            } else {
+              result.fb = {
+                valid: false,
+                isUserToken: true,
+                id: fbData.id,
+                name: fbData.name,
+                error: `Ini masih User Token (${fbData.name}), bukan Page Access Token — dan belum ada Page di /me/accounts. Pastikan Page dicentang & izin pages_show_list + business_management aktif.`,
+              };
+            }
           }
         } catch (err) {
           result.fb = {

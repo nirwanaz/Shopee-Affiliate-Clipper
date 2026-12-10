@@ -1623,8 +1623,12 @@
       if (res?.fb) {
         if (res.fb.valid) {
           els.accFbId.value = res.fb.id;
+          if (res.fb.convertedFromUserToken && res.fb.pageAccessToken) {
+            els.accFbToken.value = res.fb.pageAccessToken;
+          }
           if (!els.accDisplay.value.trim()) els.accDisplay.value = res.fb.name;
-          msgs.push(`FB OK: ${res.fb.name} (${res.fb.id})`);
+          const convNote = res.fb.convertedFromUserToken ? " [auto-tukar ke Page Token]" : "";
+          msgs.push(`FB OK: ${res.fb.name} (${res.fb.id})${convNote}`);
         } else {
           hasError = true;
           msgs.push(`FB GAGAL: ${res.fb.error}`);
