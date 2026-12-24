@@ -353,6 +353,21 @@
       .pill-cat { background: #f3e8ff; color: #6b21a8; }
       .pill-ready { background: #d1fae5; color: #065f46; }
       .pill-warn { background: #fef3c7; color: #92400e; }
+      .pill-comm { background: #dcfce7; color: #166534; font-weight: 700; }
+      .pill-top { background: #ffedd5; color: #c2410c; font-weight: 700; }
+      .pill-metric { background: #f3f4f6; color: #374151; }
+      .kpi-strip {
+        display: flex;
+        justify-content: space-between;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 11px;
+        color: #334155;
+      }
+      .kpi-strip b { color: #0f172a; }
+      .metric-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 
       .sticky-footer {
         padding: 10px 12px;
@@ -416,6 +431,36 @@
           <button id="btn-capture" class="btn btn-primary btn-full">
             Tangkap Halaman Ini
           </button>
+        </div>
+
+        <div id="research-bar" class="card hidden">
+          <div class="section-title">Filter &amp; Sortir Riset Produk</div>
+          <div class="row gap-xs">
+            <select id="filter-sort" class="flex-1" title="Urutkan produk">
+              <option value="score">Urut: Skor Terbaik</option>
+              <option value="comm_rp">Urut: Rp/Jual Tertinggi</option>
+              <option value="comm_pct">Urut: Komisi % Tertinggi</option>
+              <option value="sold">Urut: Terjual Terbanyak</option>
+              <option value="rating">Urut: Rating Tertinggi</option>
+            </select>
+            <select id="filter-min-comm" class="flex-1" title="Minimal Rp/Penjualan">
+              <option value="0">Min Rp/Jual: Semua</option>
+              <option value="3000">≥ Rp3.000</option>
+              <option value="5000">≥ Rp5.000</option>
+              <option value="10000">≥ Rp10.000</option>
+              <option value="20000">≥ Rp20.000</option>
+            </select>
+            <select id="filter-min-rating" style="width:92px;" title="Minimal Rating">
+              <option value="0">Rating: All</option>
+              <option value="4.7">≥ ★4.7</option>
+              <option value="4.8">≥ ★4.8</option>
+              <option value="4.9">≥ ★4.9</option>
+            </select>
+          </div>
+          <div id="kpi-strip" class="kpi-strip">
+            <span>Lolos: <b id="kpi-pass">0/0</b></span>
+            <span>Rata2 Rp/Jual: <b id="kpi-avg-comm">Rp0</b></span>
+          </div>
         </div>
 
         <div id="capture-toolbar" class="toolbar hidden">
@@ -625,6 +670,12 @@
     curatorCategory: $("#curator-category"),
     curatorCategoryCustom: $("#curator-category-custom"),
     btnCapture: $("#btn-capture"),
+    researchBar: $("#research-bar"),
+    filterSort: $("#filter-sort"),
+    filterMinComm: $("#filter-min-comm"),
+    filterMinRating: $("#filter-min-rating"),
+    kpiPass: $("#kpi-pass"),
+    kpiAvgComm: $("#kpi-avg-comm"),
     captureToolbar: $("#capture-toolbar"),
     chkSelectAll: $("#chk-select-all"),
     captureCount: $("#capture-count"),
@@ -918,32 +969,121 @@
     }
   }
 
-  function renderCaptured() {
-    els.captureCount.textContent = String(capturedItems.length);
-    els.captureToolbar.classList.toggle("hidden", capturedItems.length === 0);
+  function formatRupiah(n) {
+    const val = Math.round(Number(n) || 0);
+    return "Rp" + val.toLocaleString("id-ID");
+  }
 
-    if (capturedItems.length === 0) {
+  function getFilteredCapturedIndices() {
+    const minComm = Number(els.filterMinComm?.value || 0) || 0;
+    const minRating = Number(els.filterMinRating?.value || 0) || 0;
+    const sortBy = els.filterSort?.value || "score";
+
+    const indices = [];
+    for (let i = 0; i < capturedItems.length; i++) {
+      const item = capturedItems[i];
+      if (minComm > 0 && (item.commissionRp || 0) < minComm) continue;
+      if (minRating > 0 && item.rating > 0 && item.rating < minRating) continue;
+      if (minRating > 0 && !item.rating) continue;
+      indices.push(i);
+    }
+
+    indices.sort((a, b) => {
+      const ia = capturedItems[a];
+      const ib = capturedItems[b];
+      switch (sortBy) {
+        case "comm_rp":
+          return (ib.commissionRp || 0) - (ia.commissionRp || 0);
+        case "comm_pct":
+          return (ib.commissionPct || 0) - (ia.commissionPct || 0);
+        case "sold":
+          return (ib.soldTotal || 0) - (ia.soldTotal || 0);
+        case "rating":
+          return (ib.rating || 0) - (ia.rating || 0);
+        default:
+          return (ib.score || 0) - (ia.score || 0);
+      }
+    });
+
+    return indices;
+  }
+
+  function renderCaptured() {
+    const hasItems = capturedItems.length > 0;
+    els.researchBar.classList.toggle("hidden", !hasItems);
+    els.captureToolbar.classList.toggle("hidden", !hasItems);
+
+    if (!hasItems) {
+      els.captureCount.textContent = "0";
       els.captureList.innerHTML = `<div class="empty-state">Belum ada item ditangkap. Klik "Tangkap Halaman Ini".</div>`;
       return;
     }
 
-    els.captureList.innerHTML = capturedItems
-      .map(
-        (item, idx) => `
+    const visibleIndices = getFilteredCapturedIndices();
+    els.captureCount.textContent = String(visibleIndices.length);
+    els.kpiPass.textContent = `${visibleIndices.length}/${capturedItems.length}`;
+
+    const withComm = visibleIndices
+      .map((i) => capturedItems[i].commissionRp || 0)
+      .filter((v) => v > 0);
+    const avgComm =
+      withComm.length > 0
+        ? Math.round(withComm.reduce((sum, v) => sum + v, 0) / withComm.length)
+        : 0;
+    els.kpiAvgComm.textContent = formatRupiah(avgComm);
+
+    if (visibleIndices.length === 0) {
+      els.captureList.innerHTML = `<div class="empty-state">Tidak ada produk yang lolos filter. Turunkan batas Min Rp/Jual atau Rating di atas.</div>`;
+      return;
+    }
+
+    // Tandai Top 3 berdasarkan skor tertinggi
+    const topSet = new Set(
+      [...visibleIndices]
+        .filter((i) => (capturedItems[i].score || 0) > 0)
+        .sort((a, b) => (capturedItems[b].score || 0) - (capturedItems[a].score || 0))
+        .slice(0, 3)
+    );
+
+    els.captureList.innerHTML = visibleIndices
+      .map((idx) => {
+        const item = capturedItems[idx];
+        const isTop = topSet.has(idx);
+        const metricBadges = [];
+        if (item.commissionRp > 0) {
+          const pctPart = item.commissionPct > 0 ? ` (${item.commissionPct}%)` : "";
+          metricBadges.push(
+            `<span class="pill pill-comm">+${escapeHtml(formatRupiah(item.commissionRp))}/jual${escapeHtml(pctPart)}</span>`
+          );
+        } else if (item.commissionPct > 0) {
+          metricBadges.push(`<span class="pill pill-comm">Komisi ${escapeHtml(item.commissionPct)}%</span>`);
+        }
+        if (item.rating > 0) {
+          metricBadges.push(`<span class="pill pill-metric">★ ${escapeHtml(item.rating)}</span>`);
+        }
+        if (item.ageMonths > 0) {
+          metricBadges.push(`<span class="pill pill-metric">${escapeHtml(item.ageMonths)} bln</span>`);
+        }
+        if (item.momentumPct > 0) {
+          metricBadges.push(`<span class="pill pill-metric">Momentum ${escapeHtml(item.momentumPct)}%</span>`);
+        }
+
+        return `
         <div class="item-card">
           <input type="checkbox" class="capture-chk" data-index="${idx}" ${item.selected ? "checked" : ""} />
           <img class="item-thumb" src="${escapeHtml(item.imageUrl)}" alt="" />
           <div class="item-body">
-            <div class="row gap-xs">
+            <div class="row gap-xs" style="flex-wrap:wrap;">
+              ${isTop ? `<span class="pill pill-top">🔥 Top</span>` : ""}
               <span class="pill pill-type">${escapeHtml(formatTypeLabel(item.itemType))}</span>
               <span class="pill pill-cat">${escapeHtml(item.category || getSelectedCuratorCategory())}</span>
             </div>
             <div class="item-title">${escapeHtml(item.productName)}</div>
-            <div class="item-meta">${escapeHtml(item.shopeeLink || item.productUrl || "Tanpa URL langsung")}</div>
+            ${metricBadges.length > 0 ? `<div class="metric-row">${metricBadges.join("")}</div>` : ""}
             ${item.notes ? `<div class="item-meta">${escapeHtml(item.notes)}</div>` : ""}
           </div>
-        </div>`
-      )
+        </div>`;
+      })
       .join("");
 
     bindImageFallbacks(els.captureList);
@@ -1169,10 +1309,15 @@
     }
   });
 
+  [els.filterSort, els.filterMinComm, els.filterMinRating].forEach((sel) => {
+    sel.addEventListener("change", () => renderCaptured());
+  });
+
   els.chkSelectAll.addEventListener("change", (e) => {
-    capturedItems.forEach((item) => {
-      item.selected = e.target.checked;
-    });
+    const visible = getFilteredCapturedIndices();
+    for (const idx of visible) {
+      capturedItems[idx].selected = e.target.checked;
+    }
     renderCaptured();
   });
 
@@ -1183,7 +1328,8 @@
       return;
     }
 
-    const selected = capturedItems.filter((i) => i.selected);
+    const visibleSet = new Set(getFilteredCapturedIndices());
+    const selected = capturedItems.filter((i, idx) => i.selected && visibleSet.has(idx));
     if (selected.length === 0) {
       showStatus("Pilih minimal 1 item untuk dikirim ke Master_Products.", "info");
       return;
@@ -1232,7 +1378,8 @@
   });
 
   els.btnAddSelected.addEventListener("click", async () => {
-    const selected = capturedItems.filter((i) => i.selected);
+    const visibleSet = new Set(getFilteredCapturedIndices());
+    const selected = capturedItems.filter((i, idx) => i.selected && visibleSet.has(idx));
     if (selected.length === 0) {
       showStatus("Pilih minimal 1 item terlebih dahulu.", "info");
       return;

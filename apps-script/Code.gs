@@ -45,9 +45,9 @@ const ALLOWED_CATEGORIES = [
 
 // Pengaturan notifikasi update ekstensi (Opsi 2)
 // Ubah angka versi & link ZIP/GitHub Releases saat Anda merilis pembaruan untuk tim
-const LATEST_EXTENSION_VERSION = "1.3.2";
+const LATEST_EXTENSION_VERSION = "1.4.0";
 const EXTENSION_DOWNLOAD_URL = "";
-const EXTENSION_UPDATE_NOTES = "Auto-tukar FB User Token ke Page Token & trigger jadwal Engagement 70/30.";
+const EXTENSION_UPDATE_NOTES = "Mini-Dashboard Riset Produk (Rp/Penjualan, Komisi %, Rating, Momentum & Filter Top).";
 
 const MASTER_HEADERS = [
   "product_id",

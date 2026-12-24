@@ -172,6 +172,26 @@ export function extractProductsFromPage() {
     const itemType = item.itemType || "product";
     const cleanedNotes = cleanText(item.notes);
     const shopeeId = item.shopeeId || extractShopeeId(productUrl);
+    const priceRp = Number(item.priceRp || 0) || 0;
+    const commissionPct = Number(item.commissionPct || 0) || 0;
+    const commissionRp =
+      Number(item.commissionRp || 0) ||
+      (priceRp > 0 && commissionPct > 0 ? Math.round((priceRp * commissionPct) / 100) : 0);
+    const sold30d = Number(item.sold30d || 0) || 0;
+    const soldTotal = Number(item.soldTotal || sold30d || 0) || 0;
+    const rating = Number(item.rating || 0) || 0;
+    const stock = Number(item.stock || 0) || 0;
+    const ageMonths = Number(item.ageMonths || 0) || 0;
+    const momentumPct = Number(item.momentumPct || 0) || 0;
+
+    // Skor komposit "Kandidat Teratas" (0-100): bobot Rp/Penjualan + Momentum + Rating + Kebaruan
+    let score = 0;
+    if (commissionRp > 0) score += Math.min(45, (commissionRp / 25000) * 45);
+    if (momentumPct > 0) score += Math.min(25, (momentumPct / 100) * 25);
+    else if (soldTotal > 0) score += Math.min(20, Math.log10(soldTotal + 1) * 5);
+    if (rating >= 4.5) score += ((rating - 4.5) / 0.5) * 20;
+    if (ageMonths > 0 && ageMonths <= 3.0) score += 10;
+
     results.push({
       shopeeId,
       itemType,
@@ -181,6 +201,16 @@ export function extractProductsFromPage() {
       shopeeLink: isShortAffiliate ? productUrl : "",
       imageUrl: (item.imageUrl || "").trim(),
       notes: cleanedNotes,
+      priceRp,
+      commissionPct,
+      commissionRp,
+      sold30d,
+      soldTotal,
+      rating,
+      stock,
+      ageMonths,
+      momentumPct,
+      score: Math.round(score),
     });
   }
 
@@ -193,7 +223,43 @@ export function extractProductsFromPage() {
     }
   }
 
+  function getProductMetaMap() {
+    try {
+      const raw = document.documentElement.dataset.shopeeProductMetaMap;
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function parseRupiahText(text) {
+    if (!text) return 0;
+    const m = String(text).match(/Rp\s?([\d.,]+)/i);
+    if (!m) return 0;
+    const digits = m[1].replace(/[.,]/g, "");
+    return Number.parseInt(digits, 10) || 0;
+  }
+
+  function parsePercentText(text) {
+    if (!text) return 0;
+    const m = String(text).match(/(\d+(?:[.,]\d+)?)\s*%/);
+    if (!m) return 0;
+    return Number.parseFloat(m[1].replace(",", ".")) || 0;
+  }
+
+  function parseSoldText(text) {
+    if (!text) return 0;
+    const m = String(text).match(/(\d+(?:[.,]\d+)?)\s*(rb|k|jt)?/i);
+    if (!m) return 0;
+    const base = Number.parseFloat(m[1].replace(",", ".")) || 0;
+    const unit = (m[2] || "").toLowerCase();
+    if (unit === "jt") return Math.round(base * 1000000);
+    if (unit === "rb" || unit === "k") return Math.round(base * 1000);
+    return Math.round(base);
+  }
+
   const productLinkMap = getProductLinkMap();
+  const productMetaMap = getProductMetaMap();
 
   function resolveDirectProductUrl(rawHref) {
     if (!rawHref) return "";
@@ -326,10 +392,33 @@ export function extractProductsFromPage() {
       // Ambil harga & terjual dari elemen terpisah agar tidak menempel (mis. Rp9.500 + 478 terjual)
       const priceText = cleanText(card.querySelector(".ItemCardPrice__wrap")?.textContent);
       const soldText = cleanText(card.querySelector(".ItemCardSold__wrap")?.textContent);
+      const commText = cleanText(card.querySelector(".commRate")?.textContent);
       const noteParts = [];
       if (priceText) noteParts.push(`Kisaran harga ${priceText}`);
       if (soldText) noteParts.push(soldText);
       const notes = noteParts.join(", ");
+
+      // Gabungkan metrik pasif dari page-bridge.js + fallback dari DOM kartu
+      const itemIdMatch = rawUrl.match(/\/offer\/product_offer\/(\d+)/i);
+      const meta = (itemIdMatch && productMetaMap[itemIdMatch[1]]) || {};
+      const priceRp = meta.price || parseRupiahText(priceText);
+      const commissionPct = meta.commRate || parsePercentText(commText);
+      const commissionRp =
+        meta.commRp || (priceRp > 0 && commissionPct > 0 ? Math.round((priceRp * commissionPct) / 100) : 0);
+      const sold30d = meta.sold30d || 0;
+      const soldTotal = meta.soldTotal || parseSoldText(soldText);
+      const rating = meta.rating || 0;
+      const stock = meta.stock || 0;
+      const ageMonths =
+        meta.ctime > 0
+          ? Number((((Date.now() / 1000) - meta.ctime) / (30 * 86400)).toFixed(1))
+          : 0;
+      let momentumPct = 0;
+      if (sold30d > 0 && soldTotal > 0) {
+        momentumPct = Math.min(100, Math.round((sold30d / soldTotal) * 100));
+      } else if (ageMonths > 0 && ageMonths <= 3 && soldTotal >= 50) {
+        momentumPct = Math.min(100, Math.round((soldTotal / Math.max(ageMonths, 0.5)) / 5));
+      }
 
       if (title && imageUrl) {
         addItem({
@@ -338,6 +427,15 @@ export function extractProductsFromPage() {
           productUrl,
           imageUrl,
           notes,
+          priceRp,
+          commissionPct,
+          commissionRp,
+          sold30d,
+          soldTotal,
+          rating,
+          stock,
+          ageMonths,
+          momentumPct,
         });
       }
     }
